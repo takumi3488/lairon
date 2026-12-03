@@ -1,0 +1,22 @@
+# lairon
+
+## Gleam, Wisp, and Cure
+
+- Keep HTTP routes and OpenAPI 3.1.1 together in `src/transport/routes.gleam`; put the authenticated WebSocket protocol in `src/transport/socket.gleam`. Route through `src/application/` and Erlang `src/app_db.erl`; keep `domain/` pure.
+- The five features are Bearer writer/reader authorization, fixture-only revocable sessions, single-send commit handling, authenticated ordered WebSocket messages, and monitored/deadlined database leases. WebSocket is outside OpenAPI; its dependency-free Erlang client is `scripts/ws_client.escript`.
+- PostgreSQL 18 is required. `app_db.erl` uses epgsql 4.8.0; `db/schema.sql` and `db/fixtures.sql` define the database and test-only sessions. There is no login API.
+- `sh scripts/check-model.sh` typechecks `spec/features.qnt`, runs its positive/reject traces, and simulates `wsSafety` and `txSafety` (Node.js/npm or Quint 0.35.0 required).
+- On Darwin arm64, `sh scripts/gleam.sh fetch` gets the pinned build inputs and `sh scripts/check.sh` checks formatting, builds offline, and exercises HTTP, WebSocket, and DB behavior. CI runs those checks on `macos-latest` with PostgreSQL 18.
+
+## GitHub Actions
+
+- Workflows live in `.github/workflows/`. Lint workflow changes with [`actionlint`](https://github.com/rhysd/actionlint) when it is installed. In private repositories, `.github/actionlint.yaml` declares the self-hosted ARC runner label (`arc-runner-*`) used by `runs-on`; keep the two in sync instead of switching `runs-on` to a hosted label.
+- Follow the `github-actions-hardening` skill when writing or reviewing workflows: keep `permissions:` minimal and pass untrusted `${{ github.event.* }}` values through `env:` instead of interpolating them into `run:`.
+- Inspect CI from the terminal with `gh pr checks`, or find a run with `gh run list` and read its failures with `gh run view <run-id> --log-failed` (the run ID is required outside an interactive terminal).
+- GitHub docs index for agents: https://docs.github.com/llms.txt
+
+## Agent skills
+
+Pinned copies in `.claude/skills/` (read by Claude Code and OMP):
+
+- `github-actions-hardening` (`github/awesome-copilot@227949a7542a55d2155c00e7cdb998d9a0fee4f3`)

@@ -1,0 +1,4 @@
+mod Domain.Positive
+  fn classify(value: Int) -> Atom = pickup
+    value > 0 -> :positive
+    else -> :nonpositive

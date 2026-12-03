@@ -1,2 +1,41 @@
 # lairon
-Gleam API starter with Wisp, Mist, pure Cure, and PostgreSQL
+
+Gleam/OTP JSON API with Wisp and Mist. The GitHub repository and directory are named `lairon`; the Gleam package and OTP application are `app_lairon`.
+
+## Run locally
+
+The pinned Cure compiler build is verified on Darwin arm64 only. Generation itself does not need Gleam, Erlang, or network access apart from temple-t's standard repository registration. Install PostgreSQL 18 (`initdb`, `pg_ctl`, `psql`), `jq`, and `curl`. Model checks need Quint 0.35.0 or Node.js/npm.
+
+```sh
+sh scripts/check-model.sh     # Quint traces and bounded simulation
+sh scripts/gleam.sh fetch    # public downloads into .gleam-tools/; no credentials inherited
+sh scripts/check.sh          # offline build and runtime checks using a disposable PostgreSQL cluster
+```
+
+The runtime test starts and removes its own PostgreSQL cluster. To run the app separately, create a database and an `app` login, apply `db/schema.sql` as the database owner, and load `db/fixtures.sql` **only** in a development database. Then:
+
+```sh
+PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=sample_api PGUSER=app PGPASSWORD=your-password \
+  PATH="$PWD/.gleam-tools/otp/bin:$PATH" sh build/erlang-shipment/entrypoint.sh run
+```
+
+Use a fresh writable checkout and run these commands serially. The offline build uses the OS network sandbox and exact locks. The service requires `PGHOST`, `PGPORT`, `PGDATABASE`, and `PGUSER`; `PGPASSWORD` is optional. PostgreSQL transport is plaintext; use a trusted network, such as loopback. Generated public CI starts a disposable PostgreSQL 18 cluster on Darwin arm64; private projects run the same checks with `bash scripts/local-checks.sh`.
+
+`GET /positive/{value}` is public. `POST /positives/{value}` stores positive PostgreSQL `bigint` values and requires an active writer session. Values above `9223372036854775807` receive `400`. Reader tokens receive `403`; missing, invalid, expired, or revoked tokens receive `401`. `GET /openapi.json` serves OpenAPI 3.1.1. A write can return `500 {"outcome":"unknown"}` if its COMMIT acknowledgement is lost; the server never retries it, and callers must reconcile before resubmitting.
+
+`/ws` is outside OpenAPI. Send `auth <token>` within five seconds; an active writer receives `ready`. Send `seq 1`, then increment by one after each `accepted:<n>` response. Gaps and duplicates receive no acknowledgement. Expired or revoked sessions are rejected at the next check; idle sockets check every 100 ms.
+
+There is no login/session-issuance endpoint. The sample bearer tokens are development fixtures in `db/fixtures.sql` (`a` repeated 64 times is the writer token, `b` repeated 64 times is a reader); never use these tokens outside local checks. The OTP shipment does not need Gleam, Elixir, Mix, MDEx, or their build cache to run.
+
+## Moving this starter into an application
+
+| Path | Contract |
+|---|---|
+| `gleam.toml`, `manifest.toml`, `src/app_lairon.gleam` | Keep the package, main module and OTP entry point aligned. The package is `app_` plus the lowercase repository name with `-` and `.` mapped to `_`. |
+| `src/transport/routes.gleam` | Keep HTTP matching and OpenAPI parameters, media types, status codes and response schemas in the same declaration. |
+| `src/application/classify.gleam`, `src/application/save_positive.gleam`, `src/app_db.erl`, `bridge/cure_abi.erl`, `domain/positive.cure` | Transport calls application logic; application owns Cure/DB calls; the bridge is the narrow Cure ABI. Keep Cure pure and session/storage rules in PostgreSQL. |
+| `db/schema.sql`, `db/fixtures.sql` | Session digests, one-way revocation, positive storage, and development-only session tokens. |
+| `spec/features.qnt`, `scripts/check-model.sh` | Model tests and bounded simulation; not an exhaustive proof of the implementation. |
+| `scripts/gleam.sh`, `scripts/cure.mix.lock`, `scripts/architecture.escript`, `scripts/check.sh`, `scripts/types.sh` | Keep the compiler and locks pinned. Update source inventory, BEAM import policy, compile-time mutations and runtime checks together when changing modules or wire behavior. |
+
+The DB lease API commits or rolls back once per checkout, rejects foreign/double finishes, and discards uncertain connections rather than resending terminal commands. `scripts/check.sh` exercises the HTTP, session, WebSocket, and database behavior against a temporary PostgreSQL cluster.
