@@ -91,9 +91,9 @@ if [ "$mode" = fetch ]; then
   exit
 fi
 
-# Darwin sh supports the per-process CPU limit.
+# Allow for slower hosted macOS runners when compiling the pinned Cure standard library.
 # shellcheck disable=SC3045
-ulimit -t 900
+ulimit -t 1800
 # Local builds are serial; the lock bypass is needed only inside the network sandbox.
 (cd "$work/host" && offline gleam format --check src)
 offline escript scripts/architecture.escript source "$package"
