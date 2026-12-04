@@ -1,6 +1,44 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+umask 077
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+verify() {
+  printf '%s  %s\n' "$1" "$2" | shasum -a 256 -c --status || fail "SHA-256 mismatch: $2"
+}
+
+case "$(uname -s):$(uname -m)" in
+  Darwin:arm64)
+    evaluator_target=aarch64-apple-darwin
+    evaluator_sha=cc016a73031f8717f7c7b9f2a54eb21b15d58b2a1f1ee7f1750a225e00a76672
+    ;;
+  Linux:x86_64)
+    evaluator_target=x86_64-unknown-linux-gnu
+    evaluator_sha=774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51
+    ;;
+  Linux:aarch64)
+    evaluator_target=aarch64-unknown-linux-gnu
+    evaluator_sha=bba4edec6fc51a0491cc54add445b7204819cbcb013bd32222f5e97c00f126ef
+    ;;
+  *) fail 'Quint model checks support Darwin arm64, Linux x86_64, and Linux aarch64' ;;
+esac
+quint_home=${QUINT_HOME:-"$(pwd -P)/.gleam-tools/quint"}
+export QUINT_HOME=$quint_home
+evaluator_dir=$quint_home/rust-evaluator-v0.8.0
+evaluator_archive=$evaluator_dir/quint_evaluator-$evaluator_target.tar.gz
+mkdir -p "$evaluator_dir"
+download=$(mktemp "$evaluator_dir/download.XXXXXXXX")
+trap 'rm -f "$download"' EXIT
+if [ ! -f "$evaluator_archive" ]; then
+  /usr/bin/env -i PATH=/usr/bin:/bin curl -qfsSL --proto '=https' --proto-redir '=https' \
+    --connect-timeout 20 --max-time 180 \
+    -o "$download" "https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-$evaluator_target.tar.gz"
+  verify "$evaluator_sha" "$download"
+  mv "$download" "$evaluator_archive"
+fi
+verify "$evaluator_sha" "$evaluator_archive"
+tar -xzf "$evaluator_archive" -C "$evaluator_dir"
+chmod 700 "$evaluator_dir/quint_evaluator"
 
 spec="spec/features.qnt"
 if [ ! -f "$spec" ]; then

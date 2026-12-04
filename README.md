@@ -4,7 +4,7 @@ Gleam/OTP JSON API with Wisp and Mist. The GitHub repository and directory are n
 
 ## Run locally
 
-The pinned Cure compiler build is verified on Darwin arm64 only. Generation itself does not need Gleam, Erlang, or network access apart from temple-t's standard repository registration. Install PostgreSQL 18 (`initdb`, `pg_ctl`, `psql`), `jq`, and `curl`. Model checks need Quint 0.35.0 or Node.js/npm.
+The pinned Cure compiler build is verified on Darwin arm64 and Linux x86_64/aarch64. Generation itself does not need Gleam, Erlang, or network access apart from temple-t's standard repository registration. Install PostgreSQL 18 (`initdb`, `pg_ctl`, `psql`), `jq`, and `curl`. Model checks need Quint 0.35.0 or Node.js/npm; the script fetches a platform-pinned Rust evaluator into `.gleam-tools/quint`.
 
 ```sh
 sh scripts/check-model.sh     # Quint traces and bounded simulation
@@ -19,7 +19,7 @@ PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=sample_api PGUSER=app PGPASSWORD=your-pa
   PATH="$PWD/.gleam-tools/otp/bin:$PATH" sh build/erlang-shipment/entrypoint.sh run
 ```
 
-Use a fresh writable checkout and run these commands serially. The offline build uses the OS network sandbox and exact locks. The service requires `PGHOST`, `PGPORT`, `PGDATABASE`, and `PGUSER`; `PGPASSWORD` is optional. PostgreSQL transport is plaintext; use a trusted network, such as loopback. Generated public CI starts a disposable PostgreSQL 18 cluster on Darwin arm64; private projects run the same checks with `bash scripts/local-checks.sh`.
+Use a fresh writable checkout and run these commands serially. The offline build uses `sandbox-exec` on Darwin and a Linux user/network namespace via `unshare`; it fails closed if the required sandbox is unavailable. On Ubuntu 24.04, AppArmor may require `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. The build also uses exact locks. The service requires `PGHOST`, `PGPORT`, `PGDATABASE`, and `PGUSER`; `PGPASSWORD` is optional. PostgreSQL transport is plaintext; use a trusted network, such as loopback. Generated public CI starts a disposable PostgreSQL 18 cluster on `macos-latest`, `ubuntu-latest` (x86_64), and `ubuntu-24.04-arm` (aarch64); private projects run the same checks with `bash scripts/local-checks.sh`.
 
 `GET /positive/{value}` is public. `POST /positives/{value}` stores positive PostgreSQL `bigint` values and requires an active writer session. Values above `9223372036854775807` receive `400`. Reader tokens receive `403`; missing, invalid, expired, or revoked tokens receive `401`. `GET /openapi.json` serves OpenAPI 3.1.1. A write can return `500 {"outcome":"unknown"}` if its COMMIT acknowledgement is lost; the server never retries it, and callers must reconcile before resubmitting.
 

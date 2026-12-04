@@ -9,14 +9,32 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
 mkdir -p "$work/tmp"
+fail() { printf '%s\n' "$*" >&2; exit 1; }
 PATH="$cache/otp/bin:$cache:/usr/bin:/bin:/usr/sbin:/sbin"
 export PATH
-offline() {
-  /usr/bin/env -i PATH="$PATH" HOME="$cache/home" TMPDIR="$work/tmp" \
-    ERL_FLAGS='+S 2:2' ERL_CRASH_DUMP="$work/tmp/erl_crash.dump" \
-    /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
-    env HEX_OFFLINE=1 "$@"
-}
+case "$(uname -s):$(uname -m)" in
+  Darwin:arm64)
+    offline() {
+      /usr/bin/env -i PATH="$PATH" HOME="$cache/home" TMPDIR="$work/tmp" \
+        ERL_FLAGS='+S 2:2' ERL_CRASH_DUMP="$work/tmp/erl_crash.dump" \
+        /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' \
+        env HEX_OFFLINE=1 "$@"
+    }
+    ;;
+  Linux:x86_64|Linux:aarch64)
+    command -v unshare >/dev/null 2>&1 || fail 'Linux offline checks require util-linux unshare'
+    if ! /usr/bin/env -i PATH="$PATH" unshare --user --map-root-user --net -- /usr/bin/true \
+      >/dev/null 2>&1; then
+      fail 'Cannot create Linux user/network namespace for offline checks; enable unprivileged user namespaces'
+    fi
+    offline() {
+      /usr/bin/env -i PATH="$PATH" HOME="$cache/home" TMPDIR="$work/tmp" \
+        ERL_FLAGS='+S 2:2' ERL_CRASH_DUMP="$work/tmp/erl_crash.dump" \
+        unshare --user --map-root-user --net -- env HEX_OFFLINE=1 "$@"
+    }
+    ;;
+  *) fail 'Cure build supports Darwin arm64, Linux x86_64, and Linux aarch64' ;;
+esac
 
 # Keep the verified dependency build; only the mutated source file changes.
 project=$work/project
