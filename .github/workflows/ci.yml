@@ -11,7 +11,11 @@ on:
 
 jobs:
   test:
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm]
+
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -24,14 +28,31 @@ jobs:
           path: |
             .gleam-tools/downloads
             .gleam-tools/nif
-          key: ${{ runner.os }}-gleam-${{ hashFiles('scripts/gleam.sh', 'scripts/cure.mix.lock', 'manifest.toml') }}
+            .gleam-tools/quint
+          key: ${{ runner.os }}-${{ runner.arch }}-gleam-${{ hashFiles('scripts/gleam.sh', 'scripts/check-model.sh', 'scripts/cure.mix.lock', 'manifest.toml') }}
 
+
+      - name: Enable Linux user namespaces
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install PostgreSQL
         shell: bash
         run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install postgresql@18
-          echo "$(brew --prefix postgresql@18)/bin" >> "$GITHUB_PATH"
+          if [ "$(uname -s)" = Darwin ]; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install postgresql@18
+            echo "$(brew --prefix postgresql@18)/bin" >> "$GITHUB_PATH"
+          else
+            sudo apt-get update
+            sudo apt-get install -y curl ca-certificates
+            sudo install -d /usr/share/postgresql-common/pgdg
+            curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc |
+              sudo tee /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc >/dev/null
+            sudo sh -c 'echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+            sudo apt-get update
+            sudo apt-get install -y postgresql-18
+            echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Check Quint model
         shell: bash
