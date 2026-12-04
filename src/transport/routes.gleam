@@ -82,18 +82,46 @@ pub fn handle(req: wisp.Request, spec: String) -> wisp.Response {
     ["openapi.json"] if req.method == http.Get -> wisp.json_response(spec, 200)
     ["openapi.json"] -> wrong_method(http.Get)
     [segment, value] ->
-      case
-        list.find_map(routes(), fn(route) {
-          case route.segment == segment {
-            True -> Ok(route)
-            False -> Error(Nil)
-          }
-        })
-      {
+      case route_for_segment(segment) {
         Ok(route) -> serve(req, route, value)
         Error(_) -> wisp.not_found()
       }
     _ -> wisp.not_found()
+  }
+}
+
+fn route_for_segment(segment: String) -> Result(Route, Nil) {
+  list.find_map(routes(), fn(route) {
+    case route.segment == segment {
+      True -> Ok(route)
+      False -> Error(Nil)
+    }
+  })
+}
+
+pub fn method_for_segment(segment: String) -> Result(http.Method, Nil) {
+  case route_for_segment(segment) {
+    Ok(route) -> Ok(route.method)
+    Error(_) -> Error(Nil)
+  }
+}
+
+pub fn parse_stored_value(value: String) -> Result(Int, Nil) {
+  case int.parse(value) {
+    Ok(parsed) if parsed > max_stored_value -> Error(Nil)
+    Ok(parsed) -> Ok(parsed)
+    Error(_) -> Error(Nil)
+  }
+}
+
+pub fn parse_bearer(header: String) -> Result(String, Nil) {
+  case string.split_once(header, " ") {
+    Ok(#(scheme, token)) ->
+      case string.lowercase(scheme) {
+        "bearer" -> Ok(token)
+        _ -> Error(Nil)
+      }
+    Error(_) -> Error(Nil)
   }
 }
 
@@ -124,9 +152,8 @@ fn protected_response(req: wisp.Request, value: String) -> wisp.Response {
   case authorize(req) {
     Error(response) -> response
     Ok(_) ->
-      case int.parse(value) {
+      case parse_stored_value(value) {
         Error(_) -> json_reply(invalid)
-        Ok(parsed) if parsed > max_stored_value -> json_reply(invalid)
         Ok(parsed) ->
           case save_positive.run(parsed) {
             Ok(_) -> json_reply(saved)
@@ -142,12 +169,8 @@ fn protected_response(req: wisp.Request, value: String) -> wisp.Response {
 fn authorize(req: wisp.Request) -> Result(Nil, wisp.Response) {
   case request.get_header(req, "authorization") {
     Ok(header) ->
-      case string.split_once(header, " ") {
-        Ok(#(scheme, token)) ->
-          case string.lowercase(scheme) {
-            "bearer" -> authorize_token(token)
-            _ -> Error(bearer_challenge())
-          }
+      case parse_bearer(header) {
+        Ok(token) -> authorize_token(token)
         Error(_) -> Error(bearer_challenge())
       }
     Error(_) -> Error(bearer_challenge())

@@ -4,15 +4,15 @@ Gleam/OTP JSON API with Wisp and Mist. The GitHub repository and directory are n
 
 ## Run locally
 
-The pinned Cure compiler build is verified on Darwin arm64 and Linux x86_64/aarch64. Generation itself does not need Gleam, Erlang, or network access apart from temple-t's standard repository registration. Install PostgreSQL 18 (`initdb`, `pg_ctl`, `psql`), `jq`, and `curl`. Model checks need Quint 0.35.0 or Node.js/npm; the script fetches a platform-pinned Rust evaluator into `.gleam-tools/quint`.
+The pinned Cure compiler build is verified on Darwin arm64 and Linux x86_64/aarch64. Generation itself does not need Gleam, Erlang, or network access apart from temple-t's standard repository registration. Install PostgreSQL 18 (`initdb`, `pg_ctl`, `psql`), Node.js/npm, `jq`, and `curl`. Model checks need Quint 0.35.0 or Node.js/npm; the script fetches a platform-pinned Rust evaluator into `.gleam-tools/quint`.
 
 ```sh
 sh scripts/check-model.sh   # verify the model and write deterministic ITF traces (seed 0x98)
 sh scripts/gleam.sh fetch   # public downloads into .gleam-tools/; no credentials inherited
-sh scripts/check.sh        # offline build, runtime checks, and replay against a disposable PostgreSQL cluster
+sh scripts/check.sh        # offline unit tests, build, OpenAPI validation, runtime checks, and replay against a disposable PostgreSQL cluster
 ```
 
-`check-model.sh` writes named-test traces to `.gleam-tools/quint-replay/`. `check.sh` replays observable HTTP and WebSocket states against the running shipment; `scripts/replay-model.sh` uses `db_cases.erl` and `ack_proxy.erl` for transaction outcomes. Session activation is fixture setup. The DB harness checks returned checkout leases and terminal outcomes, but not the in-flight COMMIT state. Storage-unavailable writes are not replayed, and owner death after COMMIT dispatch is not distinguishable from a lost ACK; the script reports these as unmapped. `check.sh` itself does not need Node.js, but it fails unless `check-model.sh` has written the traces; rerun `check-model.sh` after editing the spec.
+`check-model.sh` writes named-test traces to `.gleam-tools/quint-replay/`. `check.sh` replays observable HTTP and WebSocket states against the running shipment; `scripts/replay-model.sh` uses `db_cases.erl` and `ack_proxy.erl` for transaction outcomes. Session activation is fixture setup. The DB harness checks returned checkout leases and terminal outcomes, but not the in-flight COMMIT state. Storage-unavailable writes are not replayed, and owner death after COMMIT dispatch is not distinguishable from a lost ACK; the script reports these as unmapped. `check.sh` fails unless `check-model.sh` has written the traces; rerun `check-model.sh` after editing the spec.
 
 The runtime test starts and removes its own PostgreSQL cluster. To run the app separately, create a database and an `app` login, apply `db/schema.sql` as the database owner, and load `db/fixtures.sql` **only** in a development database. Then:
 
@@ -38,6 +38,7 @@ There is no login/session-issuance endpoint. The sample bearer tokens are develo
 | `src/application/classify.gleam`, `src/application/save_positive.gleam`, `src/app_db.erl`, `bridge/cure_abi.erl`, `domain/positive.cure` | Transport calls application logic; application owns Cure/DB calls; the bridge is the narrow Cure ABI. Keep Cure pure and session/storage rules in PostgreSQL. |
 | `db/schema.sql`, `db/fixtures.sql` | Session digests, one-way revocation, positive storage, and development-only session tokens. |
 | `spec/features.qnt`, `scripts/check-model.sh` | Model tests and bounded simulation; not an exhaustive proof of the implementation. |
-| `scripts/gleam.sh`, `scripts/cure.mix.lock`, `scripts/architecture.escript`, `scripts/check.sh`, `scripts/types.sh` | Keep the compiler and locks pinned. Update source inventory, BEAM import policy, compile-time mutations and runtime checks together when changing modules or wire behavior. |
+| `test/<package>_test.gleam` | Pure int64 path parsing, bearer parsing, and route-method decisions, run offline with `gleam test`. |
+| `scripts/gleam.sh`, `scripts/cure.mix.lock`, `scripts/architecture.escript`, `scripts/check.sh`, `scripts/types.sh` | Keep the compiler and locks pinned. `gleam.sh build` formats and checks `src/` and `test/`, runs offline unit tests, and builds the shipment. `check.sh` checks served OpenAPI with jq and Redocly CLI 1.27.2 (Node.js/npm required), then exercises HTTP, session, WebSocket, and DB behavior. Update source inventory, BEAM import policy, compile-time mutations and runtime checks together when changing modules or wire behavior. |
 
 The DB lease API commits or rolls back once per checkout, rejects foreign/double finishes, and discards uncertain connections rather than resending terminal commands. `scripts/check.sh` exercises the HTTP, session, WebSocket, and database behavior against a temporary PostgreSQL cluster, including HTTP `unknown` after a lost COMMIT acknowledgement and write recovery after a database restart.

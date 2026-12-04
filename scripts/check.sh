@@ -27,6 +27,10 @@ for command in initdb pg_ctl psql; do
   command -v "$command" >/dev/null 2>&1 || fail "PostgreSQL runtime checks require $command in PATH"
 done
 
+for command in node npm npx; do
+  command -v "$command" >/dev/null 2>&1 || fail 'OpenAPI validation requires Node.js and npm in PATH (public CI uses Node.js 22)'
+done
+
 sh scripts/gleam.sh build
 sh scripts/types.sh "$cache/gleam"
 
@@ -100,6 +104,13 @@ check_response() {
     ' "$check/openapi.json" >/dev/null || fail "$method $path: outcome $outcome is not documented in OpenAPI"
   if [ "$status" = 401 ]; then grep -qi '^www-authenticate: Bearer' "$check/headers"; fi
 }
+
+npx --yes @redocly/cli@1.27.2 lint --extends=spec "$check/openapi.json" \
+  >"$check/openapi-validator.log" 2>&1 || {
+  cat "$check/openapi-validator.log" >&2
+  fail 'Served OpenAPI document failed Redocly specification validation'
+}
+
 check_reply() {
   method=$1 path=$2 operation=$3 status=$4 outcome=$5 auth=${6-}
   set -- -D "$check/headers" -o "$check/body" -w '%{http_code} %{content_type}' -X "$method"
