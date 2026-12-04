@@ -29,6 +29,19 @@ CREATE TABLE positives (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
+-- One row per (session digest, Idempotency-Key); committed with its positives row.
+CREATE TABLE idempotency_keys (
+  principal bytea NOT NULL CHECK (octet_length(principal) = 32),
+  key text NOT NULL CHECK (key ~ '^[A-Za-z0-9_-]{1,64}$'),
+  value bigint NOT NULL CHECK (value > 0),
+  expires_at timestamptz NOT NULL,
+  PRIMARY KEY (principal, key)
+);
+CREATE INDEX idempotency_keys_expires_at ON idempotency_keys (expires_at);
+
 GRANT SELECT ON app_sessions TO app;
 GRANT INSERT ON positives TO app;
 GRANT USAGE, SELECT ON SEQUENCE positives_id_seq TO app;
+GRANT SELECT, INSERT, DELETE ON idempotency_keys TO app;
+-- Row locks (FOR UPDATE SKIP LOCKED) in the expiry purge need UPDATE on some column.
+GRANT UPDATE (expires_at) ON idempotency_keys TO app;

@@ -41,10 +41,10 @@ tar -xzf "$evaluator_archive" -C "$evaluator_dir"
 chmod 700 "$evaluator_dir/quint_evaluator"
 
 spec="spec/features.qnt"
-if [ ! -f "$spec" ]; then
-  echo "Missing Quint model: $spec." >&2
-  exit 1
-fi
+idempotency_spec="spec/idempotency.qnt"
+for model in "$spec" "$idempotency_spec"; do
+  [ -f "$model" ] || fail "Missing Quint model: $model."
+done
 
 package='@informalsystems/quint@0.35.0'
 if command -v quint >/dev/null 2>&1 && [ "$(quint --version 2>/dev/null)" = "0.35.0" ]; then
@@ -76,24 +76,32 @@ if [ "$generated_tests" -ne "$expected_tests" ]; then
   exit 1
 fi
 
-expected_rejects=$(grep -Ec '^[[:space:]]*run reject[^=]*=' "$spec" || true)
-if [ "$expected_rejects" -eq 0 ]; then
-  echo "No reject traces found in $spec." >&2
-  exit 1
-fi
+# Every reject trace of a model must fail with QNT511, and only those.
+check_rejects() {
+  model=$1
+  shift
+  expected_rejects=$(grep -Ec '^[[:space:]]*run reject[^=]*=' "$model" || true)
+  [ "$expected_rejects" -gt 0 ] || fail "No reject traces found in $model."
+  if reject_output=$("$@" test "$model" --match '^reject' 2>&1); then
+    printf '%s\n' "$reject_output" >&2
+    fail "Reject traces in $model unexpectedly passed."
+  fi
+  qnt511_count=$(printf '%s\n' "$reject_output" | grep -c 'QNT511' || true)
+  if [ "$qnt511_count" -ne "$expected_rejects" ]; then
+    printf '%s\n' "$reject_output" >&2
+    fail "Found $qnt511_count QNT511 failures in $model; expected $expected_rejects reject traces."
+  fi
+  printf 'Verified %s reject traces in %s fail with QNT511.\n' "$qnt511_count" "$model"
+}
 
-if reject_output=$("$@" test "$spec" --match '^reject' 2>&1); then
-  echo "Reject traces unexpectedly passed." >&2
-  printf '%s\n' "$reject_output" >&2
-  exit 1
-fi
-qnt511_count=$(printf '%s\n' "$reject_output" | grep -c 'QNT511' || true)
-if [ "$qnt511_count" -ne "$expected_rejects" ]; then
-  echo "Found $qnt511_count QNT511 failures; expected $expected_rejects reject traces." >&2
-  printf '%s\n' "$reject_output" >&2
-  exit 1
-fi
-printf 'Verified %s reject traces fail with QNT511.\n' "$qnt511_count"
-
+check_rejects "$spec" "$@"
 "$@" run "$spec" --invariant=wsSafety --seed=0x98 --max-steps=25 --max-samples=100 --verbosity=0
 "$@" run "$spec" --invariant=txSafety --seed=0x98 --max-steps=25 --max-samples=100 --verbosity=0
+
+# Idempotency-Key contract: session-scoped keys, >= 24 h after COMMIT, batched purge.
+"$@" typecheck "$idempotency_spec"
+"$@" test "$idempotency_spec" --match 'Test$'
+check_rejects "$idempotency_spec" "$@"
+for invariant in atomicKeyWrite onePositivePerLiveKey keyBindsOneValue noDoubleCommitSend keptAtLeastTtl; do
+  "$@" run "$idempotency_spec" --invariant="$invariant" --seed=0x98 --max-steps=30 --max-samples=100 --verbosity=0
+done
