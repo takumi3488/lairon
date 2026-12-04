@@ -82,7 +82,7 @@ asset "$cache/nif/$nif.tar.gz" "$nif_archive_sha" \
 # Stage executable inputs from verified archives rather than running cached build output.
 mkdir "$work/otp" "$work/elixir" "$work/cure" "$work/host" "$work/hex" "$work/tmp"
 cp gleam.toml manifest.toml "$work/host/"
-cp -R src "$work/host/"
+cp -R src test "$work/host/"
 tar -xzf "$bin/gleam.tar.gz" -C "$work" gleam
 install -m 700 "$work/gleam" "$cache/gleam"
 if [ "$platform" = darwin-arm64 ]; then
@@ -132,7 +132,7 @@ if [ "$platform" != darwin-arm64 ]; then
   (cd "$work/otp" && offline ./Install -sasl "$work/otp")
 fi
 
-lock_hash=08442271d0c9d0c448dc8dc5a46b64dc27e978d2734752be8203aab2b6ab4110
+lock_hash=0c2a977e17ffcb643957ad9a7d85a7423dee15209005623ed4ecaa9b636e11af
 verify "$lock_hash" manifest.toml
 # Build Hex with OTP 29 rather than loading a release archive compiled for an older OTP.
 (cd "$work/hex" && offline mix install)
@@ -147,9 +147,10 @@ fi
 # shellcheck disable=SC3045
 ulimit -t 1800
 # Local builds are serial; the lock bypass is needed only inside the network sandbox.
-(cd "$work/host" && offline gleam format --check src)
+(cd "$work/host" && offline gleam format --check src test)
 offline escript scripts/architecture.escript source "$package"
 (cd "$work/host" && offline gleam check)
+(cd "$work/host" && offline gleam test)
 (cd "$work/cure" && offline mix deps.get --check-locked && offline mix compile && offline mix escript.build)
 verify "$nif_sha" \
   "$work/cure/_build/dev/lib/mdex_native/priv/native/$nif"

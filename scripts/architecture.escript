@@ -44,7 +44,9 @@ main(["beam", Package, Ship]) ->
     lists:foreach(fun({Name, Role}) -> beam(Ebin, Name, Role) end, Roles),
     {ok, Lock} = file:read_file("manifest.toml"),
     {match, Apps} = re:run(Lock, "otp_app = \"([a-z0-9_]+)\"", [global, {capture, [1], list}]),
-    expect(lists:sort([Package | lists:append(Apps)]),
+    %% gleeunit is dev-only and must not be included in the Erlang shipment.
+    RuntimeApps = lists:sort([Package | lists:append(Apps)] -- ["gleeunit"]),
+    expect(RuntimeApps,
            lists:sort([filename:basename(F, ".app") || F <- filelib:wildcard(Ship ++ "/*/ebin/*.app")]),
            runtime_dependency_closure),
     expect([], [P || P <- files(Ship), lists:member(filename:extension(P), [".so", ".dylib", ".nif"])],
