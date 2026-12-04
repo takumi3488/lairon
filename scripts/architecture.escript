@@ -94,10 +94,10 @@ allowed(bridge, _) -> false;
 allowed(app, {cure_abi, classify, 1}) -> true;
 allowed(save, {'application@classify', positive, 1}) -> true;
 allowed(save, {app_db, F, A}) ->
-    lists:member({F, A}, [{start, 0}, {role, 1}, {save_positive, 1}]);
+    lists:member({F, A}, [{start, 0}, {role, 1}, {save_positive, 3}]);
 allowed(routes, {'application@classify', positive, 1}) -> true;
 allowed(routes, {'application@save_positive', F, A}) ->
-    lists:member({F, A}, [{role, 1}, {run, 1}]);
+    lists:member({F, A}, [{role, 1}, {run, 3}]);
 allowed(socket, {'application@save_positive', role, 1}) -> true;
 allowed(main, {'application@save_positive', start, 0}) -> true;
 allowed(main, {'transport@routes', F, A}) -> lists:member({F, A}, [{handle, 2}, {openapi, 0}]);

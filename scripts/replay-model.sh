@@ -90,7 +90,9 @@ verify_http() {
     *) fail "$1 state $index has no HTTP mapping for $decision" ;;
   esac
   if [ -n "$token" ]; then
-    actual=$(curl -qsS --noproxy '*' --max-time 7 -o "$check/replay-body" -w '%{http_code}' -X "$method" -H "Authorization: Bearer $token" "$base$path")
+    # The model has no keys; a fresh Idempotency-Key per step keeps writes independent.
+    actual=$(curl -qsS --noproxy '*' --max-time 7 -o "$check/replay-body" -w '%{http_code}' -X "$method" \
+      -H "Authorization: Bearer $token" -H "Idempotency-Key: replay-$1-$index" "$base$path")
   else
     actual=$(curl -qsS --noproxy '*' --max-time 7 -o "$check/replay-body" -w '%{http_code}' -X "$method" "$base$path")
   fi

@@ -52,9 +52,33 @@ const method_not_allowed =
 
 const nonpositive = Reply(422, "nonpositive", "Integer is not positive")
 
+const missing_key =
+  Reply(400, "missing_idempotency_key", "Idempotency-Key header is required")
+
+const invalid_key =
+  Reply(
+    400,
+    "invalid_idempotency_key",
+    "Idempotency-Key must be 1-64 of A-Z a-z 0-9 _ -",
+  )
+
+const key_in_progress =
+  Reply(409, "idempotency_key_in_progress", "Same key is still being processed")
+
+const key_reused =
+  Reply(
+    422,
+    "idempotency_key_reused",
+    "Key was already used with another value",
+  )
+
 const unknown = Reply(500, "unknown", "Commit outcome is unknown")
 
 const unavailable = Reply(500, "unavailable", "Domain or storage unavailable")
+
+const key_header = "idempotency-key"
+
+const replayed_header = "idempotent-replayed"
 
 fn routes() -> List(Route) {
   [
@@ -67,11 +91,12 @@ fn routes() -> List(Route) {
     ]),
     Route("positives", http.Post, Protected, [
       #("201", [saved]),
-      #("400", [invalid]),
+      #("400", [invalid, missing_key, invalid_key]),
       #("401", [unauthenticated]),
       #("403", [forbidden]),
       #("405", [method_not_allowed]),
-      #("422", [nonpositive]),
+      #("409", [key_in_progress]),
+      #("422", [nonpositive, key_reused]),
       #("500", [unknown, unavailable]),
     ]),
   ]
@@ -151,14 +176,26 @@ fn public_response(value: String) -> wisp.Response {
 fn protected_response(req: wisp.Request, value: String) -> wisp.Response {
   case authorize(req) {
     Error(response) -> response
-    Ok(_) ->
+    Ok(token) ->
       case parse_stored_value(value) {
         Error(_) -> json_reply(invalid)
         Ok(parsed) ->
-          case save_positive.run(parsed) {
-            Ok(_) -> json_reply(saved)
+          case
+            save_positive.run(
+              parsed,
+              token,
+              request.get_header(req, key_header),
+            )
+          {
+            Ok(save_positive.Saved) -> json_reply(saved)
+            Ok(save_positive.Replayed) ->
+              json_reply(saved) |> response.set_header(replayed_header, "true")
             Error(save_positive.DomainRejected) -> json_reply(nonpositive)
             Error(save_positive.DomainUnavailable) -> json_reply(unavailable)
+            Error(save_positive.MissingKey) -> json_reply(missing_key)
+            Error(save_positive.InvalidKey) -> json_reply(invalid_key)
+            Error(save_positive.KeyReused) -> json_reply(key_reused)
+            Error(save_positive.KeyInProgress) -> json_reply(key_in_progress)
             Error(save_positive.StorageUnavailable) -> json_reply(unavailable)
             Error(save_positive.CommitUnknown) -> json_reply(unknown)
           }
@@ -166,7 +203,7 @@ fn protected_response(req: wisp.Request, value: String) -> wisp.Response {
   }
 }
 
-fn authorize(req: wisp.Request) -> Result(Nil, wisp.Response) {
+fn authorize(req: wisp.Request) -> Result(String, wisp.Response) {
   case request.get_header(req, "authorization") {
     Ok(header) ->
       case parse_bearer(header) {
@@ -177,9 +214,9 @@ fn authorize(req: wisp.Request) -> Result(Nil, wisp.Response) {
   }
 }
 
-fn authorize_token(token: String) -> Result(Nil, wisp.Response) {
+fn authorize_token(token: String) -> Result(String, wisp.Response) {
   case save_positive.role(token) {
-    Ok(save_positive.Writer) -> Ok(Nil)
+    Ok(save_positive.Writer) -> Ok(token)
     Ok(save_positive.Reader) -> Error(json_reply(forbidden))
     Error(save_positive.InvalidSession) -> Error(bearer_challenge())
     Error(save_positive.SessionUnavailable) -> Error(json_reply(unavailable))
@@ -237,6 +274,25 @@ fn response_document(replies: List(Reply)) -> Json {
         ]),
       ),
     ]
+    [reply] if reply.outcome == "saved" -> [
+      #(
+        "headers",
+        json.object([
+          #(
+            "Idempotent-Replayed",
+            json.object([
+              #(
+                "schema",
+                json.object([
+                  #("type", json.string("string")),
+                  #("const", json.string("true")),
+                ]),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    ]
     _ -> []
   }
   json.object([
@@ -272,23 +328,38 @@ fn operation(route: Route) -> Json {
       #("maximum", json.int(max_stored_value)),
     ]
   }
+  let value_parameter =
+    json.object([
+      #("name", json.string("value")),
+      #("in", json.string("path")),
+      #("required", json.bool(True)),
+      #("schema", json.object(value_schema)),
+    ])
+  let parameters = case route.access {
+    Public -> [value_parameter]
+    Protected -> [
+      value_parameter,
+      json.object([
+        #("name", json.string("Idempotency-Key")),
+        #("in", json.string("header")),
+        #("required", json.bool(True)),
+        #(
+          "schema",
+          json.object([
+            #("type", json.string("string")),
+            #("pattern", json.string("^[A-Za-z0-9_-]{1,64}$")),
+          ]),
+        ),
+      ]),
+    ]
+  }
   let responses =
     list.map(route.responses, fn(entry) {
       let #(status, replies) = entry
       #(status, response_document(replies))
     })
   json.object([
-    #(
-      "parameters",
-      json.preprocessed_array([
-        json.object([
-          #("name", json.string("value")),
-          #("in", json.string("path")),
-          #("required", json.bool(True)),
-          #("schema", json.object(value_schema)),
-        ]),
-      ]),
-    ),
+    #("parameters", json.preprocessed_array(parameters)),
     #("security", json.preprocessed_array(security)),
     #("responses", json.object(responses)),
   ])

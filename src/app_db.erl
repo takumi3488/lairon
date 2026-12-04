@@ -1,6 +1,6 @@
 -module(app_db).
 -behaviour(gen_server).
--export([start/0, start_link/2, role/1, save_positive/1, checkout/1, query/4, finish/3]).
+-export([start/0, start_link/2, role/1, save_positive/3, checkout/1, query/4, finish/3]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
 -include_lib("epgsql/include/epgsql.hrl").
 
@@ -39,14 +39,65 @@ role(Token) when is_binary(Token), byte_size(Token) =:= 64 ->
     end;
 role(_) -> <<"invalid">>.
 
-save_positive(Value) ->
-    case scoped(app_db, fun(Ref) ->
-        query(app_db, Ref, "INSERT INTO positives (value) VALUES ($1)", [Value])
-    end) of
-        {ok, 1} -> <<"saved">>;
-        {error, unknown} -> <<"unknown">>;
-        _ -> <<"unavailable">>
+% The key row and the positives row commit together, so a retry after an unknown
+% COMMIT replays a durable write or performs it once. expires_at adds the lease
+% bound (4.5 s, rounded up) to keep keys at least 24 h after their COMMIT.
+save_positive(Value, Token, Key) when is_binary(Token), is_binary(Key) ->
+    case re:run(Key, <<"\\A[A-Za-z0-9_-]{1,64}\\z">>, [{capture, none}]) of
+        match ->
+            Principal = crypto:hash(sha256, Token),
+            case scoped(app_db, fun(Ref) -> idempotent_insert(Ref, Principal, Key, Value) end) of
+                {ok, Outcome} -> Outcome;
+                {error, #error{code = <<"55P03">>}} -> <<"in_progress">>;
+                {error, unknown} -> <<"unknown">>;
+                _ -> <<"unavailable">>
+            end;
+        nomatch -> <<"invalid_key">>
     end.
+
+idempotent_insert(Ref, Principal, Key, Value) ->
+    Steps = [
+        % Bound the wait on a concurrent request that holds the same key.
+        {"SELECT set_config('lock_timeout', '1s', true)", []},
+        % Free this key if expired, plus a bounded batch of other expired keys.
+        {"DELETE FROM idempotency_keys WHERE (principal = $1 AND key = $2 AND expires_at <= clock_timestamp()) "
+         "OR ctid IN (SELECT ctid FROM idempotency_keys WHERE expires_at <= clock_timestamp() "
+         "ORDER BY expires_at LIMIT 10 FOR UPDATE SKIP LOCKED)", [Principal, Key]}
+    ],
+    case run_steps(Ref, Steps) of
+        ok ->
+            case query(app_db, Ref,
+                       "INSERT INTO idempotency_keys (principal, key, value, expires_at) "
+                       "VALUES ($1, $2, $3, clock_timestamp() + interval '24 hours 5 seconds') "
+                       "ON CONFLICT (principal, key) DO NOTHING RETURNING value",
+                       [Principal, Key, Value]) of
+                {ok, 1, _, _} ->
+                    case query(app_db, Ref, "INSERT INTO positives (value) VALUES ($1)", [Value]) of
+                        {ok, 1} -> {ok, <<"saved">>};
+                        Error -> as_error(Error)
+                    end;
+                {ok, 0, _, _} ->
+                    case query(app_db, Ref,
+                               "SELECT value FROM idempotency_keys WHERE principal = $1 AND key = $2",
+                               [Principal, Key]) of
+                        {ok, _, [{Value}]} -> {ok, <<"replayed">>};
+                        {ok, _, [{_}]} -> {ok, <<"reused">>};
+                        Error -> as_error(Error)
+                    end;
+                Error -> as_error(Error)
+            end;
+        Error -> Error
+    end.
+
+run_steps(_, []) -> ok;
+run_steps(Ref, [{Sql, Args} | Rest]) ->
+    case query(app_db, Ref, Sql, Args) of
+        Reply when is_tuple(Reply), element(1, Reply) =:= ok -> run_steps(Ref, Rest);
+        Error -> as_error(Error)
+    end.
+
+as_error({error, _} = Error) -> Error;
+as_error(_) -> {error, unavailable}.
 
 scoped(Pool, Work) ->
     try scoped_transaction(Pool, Work) catch exit:_ -> {error, unavailable} end.

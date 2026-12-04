@@ -62,13 +62,15 @@ routes=src/transport/routes.gleam
 expect_check_failure token-int "$socket" \
   's/save_positive.role(token)/save_positive.role(1)/' 'Type mismatch'
 expect_check_failure save-bool "$routes" \
-  's/Ok(_) -> json_reply(saved)/True -> json_reply(saved)/' 'Type mismatch'
+  's/Ok(save_positive.Saved) -> json_reply(saved)/True -> json_reply(saved)/' 'Type mismatch'
 expect_check_failure no-reader "$routes" \
   '/Ok(save_positive.Reader) ->/d' 'Inexhaustive patterns'
 expect_check_failure no-session-unavailable "$routes" \
   '/Error(save_positive.SessionUnavailable) ->/d' 'Inexhaustive patterns'
 expect_check_failure no-commit-unknown "$routes" \
   '/Error(save_positive.CommitUnknown) ->/d' 'Inexhaustive patterns'
+expect_check_failure no-key-in-progress "$routes" \
+  '/Error(save_positive.KeyInProgress) ->/d' 'Inexhaustive patterns'
 expect_check_failure sequence-string "$socket" \
   's/Ready(token, 1, tick)/Ready(token, "1", tick)/' 'Type mismatch'
 
