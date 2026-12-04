@@ -25,7 +25,7 @@ Use a fresh writable checkout and run these commands serially. The offline build
 
 `/ws` is outside OpenAPI. Send `auth <token>` within five seconds; an active writer receives `ready`. Send `seq 1`, then increment by one after each `accepted:<n>` response. Gaps and duplicates receive no acknowledgement. Expired or revoked sessions are rejected at the next check; idle sockets check every 100 ms.
 
-There is no login/session-issuance endpoint. The sample bearer tokens are development fixtures in `db/fixtures.sql` (`a` repeated 64 times is the writer token, `b` repeated 64 times is a reader); never use these tokens outside local checks. The OTP shipment does not need Gleam, Elixir, Mix, MDEx, or their build cache to run.
+There is no login/session-issuance endpoint. The sample bearer tokens are development fixtures in `db/fixtures.sql` (`a` repeated 64 times is the writer token, `b` repeated 64 times is a reader, and `g` repeated 64 times is reserved for HTTP failure/recovery checks); never use these tokens outside local checks. The OTP shipment does not need Gleam, Elixir, Mix, MDEx, or their build cache to run.
 
 ## Moving this starter into an application
 
@@ -38,4 +38,4 @@ There is no login/session-issuance endpoint. The sample bearer tokens are develo
 | `spec/features.qnt`, `scripts/check-model.sh` | Model tests and bounded simulation; not an exhaustive proof of the implementation. |
 | `scripts/gleam.sh`, `scripts/cure.mix.lock`, `scripts/architecture.escript`, `scripts/check.sh`, `scripts/types.sh` | Keep the compiler and locks pinned. Update source inventory, BEAM import policy, compile-time mutations and runtime checks together when changing modules or wire behavior. |
 
-The DB lease API commits or rolls back once per checkout, rejects foreign/double finishes, and discards uncertain connections rather than resending terminal commands. `scripts/check.sh` exercises the HTTP, session, WebSocket, and database behavior against a temporary PostgreSQL cluster.
+The DB lease API commits or rolls back once per checkout, rejects foreign/double finishes, and discards uncertain connections rather than resending terminal commands. `scripts/check.sh` exercises the HTTP, session, WebSocket, and database behavior against a temporary PostgreSQL cluster, including HTTP `unknown` after a lost COMMIT acknowledgement and write recovery after a database restart.

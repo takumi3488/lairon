@@ -39,20 +39,28 @@ relay(Client, Server, Observer, Policy, Pending) ->
                 withheld ->
                     Observer ! {withheld, Policy},
                     ok = inet:setopts(Client, [{active,false}]), hold(Client);
-                Rest -> relay(Client, Server, Observer, Policy, Rest)
+                {Rest, NextPolicy} -> relay(Client, Server, Observer, NextPolicy, Rest)
             end;
         {tcp_closed, _} -> ok;
         {tcp_error, _, _} -> ok
     end.
 
-% Withhold CommandComplete and subsequent replies on this connection only.
-frames(<<Type,Length:32,Rest/binary>> = Bytes, Socket, Tag) when Length >= 4 ->
+% Withhold the selected CommandComplete and subsequent replies on this connection only.
+frames(<<Type,Length:32,Rest/binary>> = Bytes, Socket, Policy) when Length >= 4 ->
     Size = Length - 4,
     case Rest of
-        <<Tag:Size/binary,_/binary>> when Type =:= $C -> withheld;
         <<Body:Size/binary,Tail/binary>> ->
-            ok = gen_tcp:send(Socket, <<Type,Length:32,Body/binary>>),
-            frames(Tail, Socket, Tag);
-        _ -> Bytes
+            case frame_policy(Type, Body, Policy) of
+                withheld -> withheld;
+                {send, NextPolicy} ->
+                    ok = gen_tcp:send(Socket, <<Type,Length:32,Body/binary>>),
+                    frames(Tail, Socket, NextPolicy)
+            end;
+        _ -> {Bytes, Policy}
     end;
-frames(Bytes, _, _) -> Bytes.
+frames(Bytes, _, Policy) -> {Bytes, Policy}.
+
+frame_policy($C, Body, {Body, 0}) -> withheld;
+frame_policy($C, Body, {Body, Skip}) when Skip > 0 -> {send, {Body, Skip - 1}};
+frame_policy($C, Body, Body) -> withheld;
+frame_policy(_, _, Policy) -> {send, Policy}.

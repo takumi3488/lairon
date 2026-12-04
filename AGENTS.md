@@ -6,7 +6,7 @@
 - The five features are Bearer writer/reader authorization, fixture-only revocable sessions, single-send commit handling, authenticated ordered WebSocket messages, and monitored/deadlined database leases. WebSocket is outside OpenAPI; its dependency-free Erlang client is `scripts/ws_client.escript`.
 - PostgreSQL 18 is required. `app_db.erl` uses epgsql 4.8.0; `db/schema.sql` and `db/fixtures.sql` define the database and test-only sessions. There is no login API.
 - `sh scripts/check-model.sh` typechecks `spec/features.qnt`, runs its positive/reject traces, and simulates `wsSafety` and `txSafety` (Node.js/npm or Quint 0.35.0 required).
-- On Darwin arm64, `sh scripts/gleam.sh fetch` gets the pinned build inputs and `sh scripts/check.sh` checks formatting, builds offline, and exercises HTTP, WebSocket, and DB behavior. CI runs those checks on `macos-latest` with PostgreSQL 18.
+- On Darwin arm64, `sh scripts/gleam.sh fetch` gets the pinned build inputs and `sh scripts/check.sh` checks formatting, builds offline, and exercises HTTP/WS/DB behavior, including HTTP 500 outcomes for lost COMMIT acknowledgements and PostgreSQL outages plus recovery. CI runs those checks on `macos-latest` with PostgreSQL 18.
 
 ## GitHub Actions
 
