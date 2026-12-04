@@ -158,25 +158,10 @@ if admin -d sample_api \
   fail 'Session deletion unexpectedly succeeded'
 fi
 
-# Revoke an authenticated socket while open; its auth response can take 2s.
-otp escript scripts/ws_client.escript revoke "$ws_port" "$e" >"$check/ws-revoke.log" 2>&1 &
-ws_pid=$!
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
-  grep -q '^READY$' "$check/ws-revoke.log" && break
-  kill -0 "$ws_pid" 2>/dev/null || { cat "$check/ws-revoke.log" >&2; fail 'WebSocket did not authenticate before revocation'; }
-  sleep 0.1
-done
-grep -q '^READY$' "$check/ws-revoke.log" || fail 'WebSocket authentication marker was not observed'
-admin -d sample_api \
-  -c "UPDATE app_sessions SET revoked_at = clock_timestamp() WHERE token_digest = decode('add5b41fc5a881fc87ef4640581ed5ff7fe5eab39640b3a3e6e8b90f0aa71730', 'hex')" >/dev/null
-wait "$ws_pid"
-ws_pid=
-grep -q '^CLOSED$' "$check/ws-revoke.log"
-check_post /positives/8 401 unauthenticated "$e"
-
-otp erlc -Werror -o "$check" scripts/db_cases.erl scripts/ack_proxy.erl
-otp env PGDATABASE=sample_api PGUSER=app PGPASSWORD= erl -noshell -pa "$check" -pa "$ship"/*/ebin \
-  -eval "ok = db_cases:run($port), halt()."
+# Replay deterministic Quint traces against this shipment; the script also runs
+# the direct DB lease cases that cannot be observed through HTTP.
+OTP_BIN="$cache/otp/bin" sh scripts/replay-model.sh "$base" "$ws_port" "$port" "$check"
+# replay-model.sh compiled ack_proxy into $check.
 # Skip the writer-auth transaction's COMMIT, then withhold the write's ACK.
 ack_before=$(admin -d sample_api -Atc 'SELECT count(*) FROM positives')
 test "$(admin -d sample_api -Atc 'SELECT count(*) FROM positives WHERE value = 11')" = 0 ||
@@ -245,4 +230,4 @@ done
 [ "$recovered" = yes ] || fail 'Application did not recover after PostgreSQL restarted'
 test "$(admin -d sample_api -Atc 'SELECT count(*) FROM positives WHERE value = 12')" = 1 ||
   fail 'Recovered HTTP write was not persisted exactly once'
-printf 'PostgreSQL HTTP, session, WebSocket, DB lease, and HTTP failure-recovery checks passed\n'
+printf 'PostgreSQL HTTP, session, WebSocket, model conformance, DB lease, and HTTP failure-recovery checks passed\n'

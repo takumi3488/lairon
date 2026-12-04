@@ -27,12 +27,37 @@ main(["timeout", PortText]) ->
     Socket = connect(PortText),
     closed_without_frames(Socket, 6500),
     io:format("WS unauthenticated timeout closed without frames~n");
-main(["revoke", PortText, Token]) ->
+main(["trace-disconnect", PortText]) ->
     Socket = connect(PortText),
+    io:format("TRACE connect AwaitingAuth~n"),
+    gen_tcp:close(Socket),
+    io:format("TRACE disconnect Closed~n");
+main(["trace-denied", PortText, Token]) ->
+    Socket = connect(PortText),
+    io:format("TRACE connect AwaitingAuth~n"),
+    send_text(Socket, "auth " ++ Token),
+    closed_without_frames(Socket, 2000),
+    io:format("TRACE authenticate Closed~n");
+main(["trace-expire", PortText, Token]) ->
+    Socket = connect(PortText),
+    io:format("TRACE connect AwaitingAuth~n"),
     authenticate(Socket, Token),
-    io:format("READY~n"),
+    io:format("TRACE authenticate Ready~n"),
+    send_text(Socket, "seq 1"),
+    text(Socket, <<"accepted:1">>),
+    io:format("TRACE message(1) nextSeq=2~n"),
+    send_text(Socket, "seq 2"),
+    text(Socket, <<"accepted:2">>),
+    io:format("TRACE message(2) nextSeq=3~nREADY~n"),
+    closed_without_frames(Socket, 20000),
+    io:format("TRACE invalidate(Expired) Closed~n");
+main(["trace-revoke", PortText, Token]) ->
+    Socket = connect(PortText),
+    io:format("TRACE connect AwaitingAuth~n"),
+    authenticate(Socket, Token),
+    io:format("TRACE authenticate Ready~nREADY~n"),
     closed_without_frames(Socket, 3000),
-    io:format("CLOSED~n");
+    io:format("TRACE invalidate(Revoked) Closed~nCLOSED~n");
 main(Args) -> erlang:error({usage, Args}).
 
 connect(PortText) ->

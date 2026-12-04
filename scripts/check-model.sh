@@ -57,7 +57,24 @@ else
 fi
 
 "$@" typecheck "$spec"
-"$@" test "$spec" --match 'Test$'
+trace_dir=.gleam-tools/quint-replay
+mkdir -p "$trace_dir"
+for trace in "$trace_dir"/*.json; do
+  if [ -f "$trace" ]; then rm -f "$trace"; fi
+done
+"$@" test "$spec" --match 'Test$' --seed=0x98 --max-samples=1 \
+  --out-itf "$trace_dir/{test}_{seq}.json"
+
+generated_tests=0
+for trace in "$trace_dir"/*.json; do
+  [ -f "$trace" ] || continue
+  generated_tests=$((generated_tests + 1))
+done
+expected_tests=$(grep -Ec '^[[:space:]]*run [A-Za-z0-9_]*Test[[:space:]]*=' "$spec" || true)
+if [ "$generated_tests" -ne "$expected_tests" ]; then
+  echo "Generated $generated_tests Quint traces; expected $expected_tests named tests." >&2
+  exit 1
+fi
 
 expected_rejects=$(grep -Ec '^[[:space:]]*run reject[^=]*=' "$spec" || true)
 if [ "$expected_rejects" -eq 0 ]; then

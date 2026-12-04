@@ -7,10 +7,12 @@ Gleam/OTP JSON API with Wisp and Mist. The GitHub repository and directory are n
 The pinned Cure compiler build is verified on Darwin arm64 and Linux x86_64/aarch64. Generation itself does not need Gleam, Erlang, or network access apart from temple-t's standard repository registration. Install PostgreSQL 18 (`initdb`, `pg_ctl`, `psql`), `jq`, and `curl`. Model checks need Quint 0.35.0 or Node.js/npm; the script fetches a platform-pinned Rust evaluator into `.gleam-tools/quint`.
 
 ```sh
-sh scripts/check-model.sh     # Quint traces and bounded simulation
-sh scripts/gleam.sh fetch    # public downloads into .gleam-tools/; no credentials inherited
-sh scripts/check.sh          # offline build and runtime checks using a disposable PostgreSQL cluster
+sh scripts/check-model.sh   # verify the model and write deterministic ITF traces (seed 0x98)
+sh scripts/gleam.sh fetch   # public downloads into .gleam-tools/; no credentials inherited
+sh scripts/check.sh        # offline build, runtime checks, and replay against a disposable PostgreSQL cluster
 ```
+
+`check-model.sh` writes named-test traces to `.gleam-tools/quint-replay/`. `check.sh` replays observable HTTP and WebSocket states against the running shipment; `scripts/replay-model.sh` uses `db_cases.erl` and `ack_proxy.erl` for transaction outcomes. Session activation is fixture setup. The DB harness checks returned checkout leases and terminal outcomes, but not the in-flight COMMIT state. Storage-unavailable writes are not replayed, and owner death after COMMIT dispatch is not distinguishable from a lost ACK; the script reports these as unmapped. `check.sh` itself does not need Node.js, but it fails unless `check-model.sh` has written the traces; rerun `check-model.sh` after editing the spec.
 
 The runtime test starts and removes its own PostgreSQL cluster. To run the app separately, create a database and an `app` login, apply `db/schema.sql` as the database owner, and load `db/fixtures.sql` **only** in a development database. Then:
 
