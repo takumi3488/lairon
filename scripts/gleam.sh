@@ -132,7 +132,7 @@ if [ "$platform" != darwin-arm64 ]; then
   (cd "$work/otp" && offline ./Install -sasl "$work/otp")
 fi
 
-lock_hash=0c2a977e17ffcb643957ad9a7d85a7423dee15209005623ed4ecaa9b636e11af
+lock_hash=e54071bccd4b9e18b2ae5277be3d34bc466d4e1c1cbc4d317b5ae318189b1bfd
 verify "$lock_hash" manifest.toml
 # Build Hex with OTP 29 rather than loading a release archive compiled for an older OTP.
 (cd "$work/hex" && offline mix install)
